@@ -34,6 +34,19 @@ class ProjectLokasi(BaseModel):
             return None
         return " ".join(v.split()) or None
 
+class ProjectAmbang(BaseModel):
+    """Ambang status merah: titik dengan jumlah kasus sebanyak ini atau lebih berstatus merah."""
+
+    ambang_merah: int = Field(ge=1, le=1_000_000)
+
+
+class AmbangResponse(BaseModel):
+    ambang_merah: int
+    jumlah_titik: int
+    jumlah_merah: int
+    jumlah_hijau: int
+    penyebaran_direset: int  # titik hasil penyebaran yang dibersihkan, jalankan proses lagi untuk menyebarkan ulang
+
 
 class ProjectResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -47,6 +60,7 @@ class ProjectResponse(BaseModel):
     latitude: float | None
     longitude: float | None
     radius_km: float | None
+    ambang_merah: int = Field(default=10, validation_alias="threshold_value")
     status: StatusProject
     created_at: datetime
 

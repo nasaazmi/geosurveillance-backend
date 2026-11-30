@@ -9,11 +9,15 @@ from app.models.project import Project, StatusProject
 from app.models.user import User
 from app.schemas.project import (
     DashboardResponse,
+    AmbangResponse,
+    ProjectAmbang,
     ProjectCreate,
     ProjectLokasi,
     ProjectResponse,
     ResumeResponse,
 )
+
+from app.services.pemodelan import terapkan_ambang
 from app.services.ringkasan import AMBANG_MERAH, cek_kesiapan, hitung_ringkasan_data
 
 router = APIRouter()
@@ -136,8 +140,7 @@ def get_resume(
             "nama_file": project.nama_file,
             "diperbarui_pada": project.data_diperbarui_pada,
             **ringkasan,
-            "ambang_merah": AMBANG_MERAH,
-        },
+            "ambang_merah": project.threshold_value,        },
         "siap_terbit": not belum_lengkap,
         "belum_lengkap": belum_lengkap,
     }
@@ -170,3 +173,11 @@ def publish_project(
     db.commit()
     db.refresh(project)
     return project
+
+@router.put("/project/{project_id}/ambang", response_model=AmbangResponse)
+def set_ambang(
+    data: ProjectAmbang,
+    project: Project = Depends(get_owned_project),
+    db: Session = Depends(get_db),
+):
+    return terapkan_ambang(db, project, data.ambang_merah)

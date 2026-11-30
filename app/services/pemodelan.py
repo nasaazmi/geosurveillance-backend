@@ -6,10 +6,52 @@ from sqlalchemy.orm import Session
 from app.models.case import Case
 from app.models.project import Project
 from app.models.recommendation import Recommendation
+from app.services.csv_import import tentukan_status
 from app.services.peta import jarak_km, teks_template, tingkat_titik
 
 JARAK_BAWAAN_KM = 5.0   # sama dengan "Radius Waspada 5 KM" di desain
 KM_PER_DERAJAT = 111.0  # 1 derajat lintang kira-kira 111 km
+
+
+def hitung_status_dasar(kasus: list[Case], ambang: int) -> int:
+    """Hitung status warna tiap titik dari jumlah kasusnya: merah kalau >= ambang, selain itu hijau.
+
+    Hasil penyebaran lama ikut dibersihkan. Mengembalikan jumlah titik hasil penyebaran yang dibersihkan.
+    """
+    dibersihkan = 0
+    for k in kasus:
+        if k.is_propagated:
+            dibersihkan += 1
+        k.level_status = tentukan_status(k.jumlah_kasus, ambang)
+        k.is_propagated = False
+        k.source_case_id = None
+    return dibersihkan
+
+
+def terapkan_ambang(db: Session, project: Project, ambang: int) -> dict:
+    """Simpan ambang baru, hitung ulang status semua titik, dan buang rekomendasi otomatis yang sudah usang.
+
+    Hasil penyebaran ikut dibersihkan, jadi jalankan proses lagi kalau mau menyebarkannya ulang.
+    Rekomendasi manual tidak disentuh.
+    """
+    project.threshold_value = ambang
+    kasus = db.query(Case).filter(Case.project_id == project.id).all()
+    dibersihkan = hitung_status_dasar(kasus, ambang)
+
+    id_kasus = select(Case.id).where(Case.project_id == project.id)
+    db.query(Recommendation).filter(
+        Recommendation.case_id.in_(id_kasus), Recommendation.sumber == "otomatis"
+    ).delete(synchronize_session=False)
+    db.commit()
+
+    merah = sum(1 for k in kasus if k.level_status == "merah")
+    return {
+        "ambang_merah": ambang,
+        "jumlah_titik": len(kasus),
+        "jumlah_merah": merah,
+        "jumlah_hijau": len(kasus) - merah,
+        "penyebaran_direset": dibersihkan,
+    }
 
 
 def hitung_penyebaran(kasus: list[Case], batas_km: float) -> int:
@@ -89,11 +131,16 @@ def buat_ulang_rekomendasi(db: Session, project: Project, kasus: list[Case]) -> 
 
 
 def jalankan_pemodelan(db: Session, project: Project, batas_km: float) -> dict | None:
-    """Jalankan seluruh proses untuk satu project. Mengembalikan None kalau belum ada data titik."""
+    """Jalankan seluruh proses untuk satu project. Mengembalikan None kalau belum ada data titik.
+
+    Urutan: hitung status warna tiap titik dari ambang project, sebarkan merah ke titik sekitar,
+    lalu buat rekomendasi otomatis.
+    """
     kasus = db.query(Case).filter(Case.project_id == project.id).order_by(Case.id).all()
     if not kasus:
         return None
 
+    hitung_status_dasar(kasus, project.threshold_value)
     hasil_sebar = hitung_penyebaran(kasus, batas_km)
     db.flush()
     diproses, dilewati = buat_ulang_rekomendasi(db, project, kasus)
@@ -101,6 +148,7 @@ def jalankan_pemodelan(db: Session, project: Project, batas_km: float) -> dict |
 
     merah_total = sum(1 for k in kasus if k.level_status == "merah")
     return {
+        "ambang_merah": project.threshold_value,
         "jarak_km": batas_km,
         "jumlah_titik": len(kasus),
         "merah_asli": merah_total - hasil_sebar,

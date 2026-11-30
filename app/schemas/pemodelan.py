@@ -2,6 +2,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 
 class ProsesResponse(BaseModel):
+    ambang_merah: int
     jarak_km: float
     jumlah_titik: int
     merah_asli: int

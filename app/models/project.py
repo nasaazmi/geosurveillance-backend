@@ -43,5 +43,5 @@ class Project(Base):
 
     nama_file = Column(String, nullable=True)
     data_diperbarui_pada = Column(DateTime(timezone=True), nullable=True)
-    
+    threshold_value = Column(Integer, nullable=False, default=10, server_default="10")
     created_at = Column(DateTime(timezone=True), server_default=func.now())

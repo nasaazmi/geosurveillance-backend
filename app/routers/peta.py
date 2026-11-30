@@ -20,6 +20,7 @@ from app.services.rekomendasi import rekomendasi_titik
 router = APIRouter()
 
 TERBIT = StatusProject.terbit.value
+WARNA_TINGKAT = {"rendah": "#16a34a", "tinggi": "#dc2626"}
 
 
 def _filter_project(query, kategori, provinsi, kabupaten, q, jenis=None):
@@ -172,6 +173,78 @@ def get_titik_peta(
         "titik": titik,
     }
 
+@router.get("/geojson")
+def get_geojson(
+    kategori: KategoriProject | None = Query(default=None),
+    jenis: str | None = Query(default=None),
+    provinsi: str | None = Query(default=None),
+    kabupaten: str | None = Query(default=None),
+    q: str | None = Query(default=None, description="Pencarian bebas provinsi atau kabupaten"),
+    tingkat: Literal["rendah", "tinggi"] | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    """Titik peta dalam format GeoJSON, siap dipakai Leaflet/Mapbox. Hanya project terbit.
+
+    Urutan koordinat GeoJSON adalah [longitude, latitude] (kebalikan dari kebiasaan latitude dulu).
+    `bobot` (0 sampai 1) adalah jumlah kasus dibanding titik terbesar di hasil ini, untuk lapisan heatmap.
+    """
+    baris = (
+        _query_titik(
+            db,
+            (Case.id, Case.project_id, Case.wilayah, Case.latitude, Case.longitude,
+             Case.jumlah_kasus, Case.level_status, Case.is_propagated),
+            kategori, provinsi, kabupaten, q, tingkat, jenis,
+        )
+        .order_by(Case.id)
+        .all()
+    )
+    terbesar = max((b[5] for b in baris), default=0)
+    legenda = {"rendah": 0, "tinggi": 0}
+    fitur = []
+    for id_, project_id, wilayah, lat, lon, kasus, level, propagated in baris:
+        tingkat_ini = tingkat_titik(level, kasus)
+        legenda[tingkat_ini] += 1
+        fitur.append({
+            "type": "Feature",
+            "id": id_,
+            "geometry": {"type": "Point", "coordinates": [lon, lat]},
+            "properties": {
+                "id": id_,
+                "project_id": project_id,
+                "wilayah": wilayah,
+                "jumlah_kasus": kasus,
+                "tingkat": tingkat_ini,
+                "status": LABEL_TINGKAT[tingkat_ini],
+                "warna": WARNA_TINGKAT[tingkat_ini],
+                "bobot": round(kasus / terbesar, 3) if terbesar else 0.0,
+                "hasil_penyebaran": bool(propagated),
+            },
+        })
+
+    daftar_project = (
+        _filter_project(db.query(Project), kategori, provinsi, kabupaten, q, jenis).order_by(Project.id).all()
+    )
+    hasil = {
+        "type": "FeatureCollection",
+        "features": fitur,
+        "legenda": legenda,
+        "warna": WARNA_TINGKAT,
+        "projects": [
+            {
+                "id": p.id, "nama": p.nama,
+                "kategori": p.kategori.value if p.kategori else None,
+                "jenis": p.jenis,
+                "pusat_latitude": p.latitude, "pusat_longitude": p.longitude,
+                "radius_km": p.radius_km,
+            }
+            for p in daftar_project
+        ],
+    }
+    if baris:  # batas area untuk zoom otomatis: [barat, selatan, timur, utara]
+        bujur = [b[4] for b in baris]
+        lintang = [b[3] for b in baris]
+        hasil["bbox"] = [min(bujur), min(lintang), max(bujur), max(lintang)]
+    return hasil
 
 @router.get("/hasil")
 def get_hasil_pencarian(

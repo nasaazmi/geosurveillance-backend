@@ -70,7 +70,8 @@ def upload_dataset(
                 "total_kesalahan": e.total_kesalahan,
             },
         )
-
+    ambang = project.threshold_value or AMBANG_MERAH_DEFAULT
+    
     # Semua baris sudah valid. Ganti data lama dalam satu transaksi.
     db.query(Case).filter(Case.project_id == project.id).delete()
     db.add_all(
@@ -82,7 +83,7 @@ def upload_dataset(
                 latitude=b["latitude"],
                 longitude=b["longitude"],
                 jumlah_kasus=b["jumlah_kasus"],
-                level_status=tentukan_status(b["jumlah_kasus"]),
+                level_status=tentukan_status(b["jumlah_kasus"], ambang),
             )
             for b in baris_data
         ]
@@ -91,7 +92,7 @@ def upload_dataset(
     project.data_diperbarui_pada = datetime.now(timezone.utc)
     db.commit()
 
-    jumlah_merah = sum(1 for b in baris_data if tentukan_status(b["jumlah_kasus"]) == "merah")
+    jumlah_merah = sum(1 for b in baris_data if tentukan_status(b["jumlah_kasus"], ambang) == "merah")
     return UploadResponse(
         project_id=project.id,
         nama_file=nama_file,
@@ -99,7 +100,7 @@ def upload_dataset(
         total_kasus=sum(b["jumlah_kasus"] for b in baris_data),
         jumlah_merah=jumlah_merah,
         jumlah_hijau=len(baris_data) - jumlah_merah,
-        ambang_merah=AMBANG_MERAH_DEFAULT,
+        ambang_merah=ambang,
     )
 
 
