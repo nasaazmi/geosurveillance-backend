@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.case import Case
 from app.models.project import Project
 from app.models.recommendation import Recommendation
+from app.models.recommendation_preference import RecommendationPreference
 from app.services.csv_import import tentukan_status
 from app.services.peta import jarak_km, teks_template, tingkat_titik
 
@@ -90,13 +91,20 @@ def hitung_penyebaran(kasus: list[Case], batas_km: float) -> int:
     return jumlah
 
 
-def buat_ulang_rekomendasi(db: Session, project: Project, kasus: list[Case]) -> tuple[int, int]:
-    """Buat ulang rekomendasi otomatis tiap titik. Titik yang rekomendasinya sudah diisi manual dilewati.
+def isi_token(teks: str, wilayah: str, kasus: int) -> str:
+    """Ganti {wilayah} dan {kasus} di teks buatan owner. Tanda kurung lain dibiarkan apa adanya."""
+    return teks.replace("{wilayah}", wilayah).replace("{kasus}", str(kasus))
 
-    Mengembalikan (jumlah titik yang dibuatkan, jumlah titik yang dilewati).
+
+def buat_ulang_rekomendasi(db: Session, project: Project, kasus: list[Case]) -> tuple[int, int]:
+    """Buat ulang rekomendasi otomatis tiap titik, mengikuti preferensi project.
+
+    Titik yang rekomendasinya sudah diisi manual dilewati. Kalau owner mematikan rekomendasi otomatis,
+    rekomendasi otomatis dibuang dan tidak dibuat lagi. Mengembalikan (jumlah titik yang dibuatkan, jumlah titik yang dilewati).
     """
     kategori = project.kategori.value if project.kategori else "penyakit"
     id_kasus = select(Case.id).where(Case.project_id == project.id)
+    pref = db.query(RecommendationPreference).filter(RecommendationPreference.project_id == project.id).first()
 
     manual = {
         cid
@@ -109,19 +117,30 @@ def buat_ulang_rekomendasi(db: Session, project: Project, kasus: list[Case]) -> 
         Recommendation.case_id.in_(id_kasus), Recommendation.sumber == "otomatis"
     ).delete(synchronize_session=False)
 
+    if pref is not None and not pref.otomatis:
+        return 0, len(manual)
+
     per_id = {k.id: k for k in kasus}
     baru, dilewati = [], 0
     for k in kasus:
         if k.id in manual:
             dilewati += 1
             continue
+        tingkat = tingkat_titik(k.level_status)
         asal = jarak = None
         if k.is_propagated and k.source_case_id in per_id:
             s = per_id[k.source_case_id]
             asal, jarak = s.wilayah, jarak_km(k.latitude, k.longitude, s.latitude, s.longitude)
-        peringatan, tindakan = teks_template(
-            kategori, tingkat_titik(k.level_status), k.wilayah, k.jumlah_kasus, asal, jarak
-        )
+        peringatan, tindakan = teks_template(kategori, tingkat, k.wilayah, k.jumlah_kasus, asal, jarak)
+
+        if pref is not None:  # teks buatan owner menggantikan teks bawaan, per tingkat
+            teks_p = pref.peringatan_tinggi if tingkat == "tinggi" else pref.peringatan_rendah
+            teks_t = pref.tindakan_tinggi if tingkat == "tinggi" else pref.tindakan_rendah
+            if teks_p:
+                peringatan = isi_token(teks_p, k.wilayah, k.jumlah_kasus)
+            if teks_t:
+                tindakan = [isi_token(t, k.wilayah, k.jumlah_kasus) for t in teks_t]
+
         baru.append(Recommendation(case_id=k.id, tipe="peringatan", sumber="otomatis", recommendation_text=peringatan))
         baru.extend(
             Recommendation(case_id=k.id, tipe="tindakan", sumber="otomatis", recommendation_text=t) for t in tindakan

@@ -83,6 +83,7 @@ def upload_dataset(
                 latitude=b["latitude"],
                 longitude=b["longitude"],
                 jumlah_kasus=b["jumlah_kasus"],
+                tanggal=b["tanggal"],
                 level_status=tentukan_status(b["jumlah_kasus"], ambang),
             )
             for b in baris_data

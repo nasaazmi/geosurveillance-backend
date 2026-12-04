@@ -1,5 +1,6 @@
 import csv
 import io
+from datetime import date, datetime
 
 KOLOM_WAJIB = ["wilayah", "latitude", "longitude", "jumlah_kasus"]
 MAKS_BARIS = 10_000
@@ -23,6 +24,16 @@ def tentukan_status(jumlah_kasus: int, ambang_merah: int = AMBANG_MERAH_DEFAULT)
 
 def _ke_desimal(teks: str) -> float:
     return float(teks.strip().replace(",", "."))
+
+
+def _ke_tanggal(teks: str) -> date:
+    """Terima YYYY-MM-DD, DD/MM/YYYY, atau DD-MM-YYYY."""
+    for format_tanggal in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(teks.strip(), format_tanggal).date()
+        except ValueError:
+            continue
+    raise ValueError("format tanggal tidak dikenal")
 
 
 def _ke_bilangan_bulat(teks: str) -> int:
@@ -101,6 +112,14 @@ def baca_csv_kasus(isi: bytes) -> list[dict]:
         except (ValueError, OverflowError):
             galat.append("jumlah_kasus kosong atau bukan bilangan bulat")
 
+        tanggal = None  # kolom opsional: kosong atau tidak ada kolomnya berarti tanpa tanggal
+        teks_tanggal = (baris.get("tanggal") or "").strip()
+        if teks_tanggal:
+            try:
+                tanggal = _ke_tanggal(teks_tanggal)
+            except ValueError:
+                galat.append("tanggal tidak valid (gunakan YYYY-MM-DD, contoh 2026-11-28)")
+
         if galat:
             kesalahan.append(f"Baris {nomor}: " + ", ".join(galat))
         else:
@@ -110,6 +129,7 @@ def baca_csv_kasus(isi: bytes) -> list[dict]:
                     "latitude": latitude,
                     "longitude": longitude,
                     "jumlah_kasus": jumlah_kasus,
+                    "tanggal": tanggal,
                 }
             )
 
