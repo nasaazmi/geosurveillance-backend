@@ -3,8 +3,7 @@ from datetime import date
 
 from app.services.csv_import import MAKS_BARIS, MAKS_KASUS_PER_TITIK, MAKS_KESALAHAN_DITAMPILKAN
 
-MAKS_BYTE = 5 * 1024 * 1024  # 5 MB
-
+MAKS_BYTE = 50 * 1024 * 1024  # 50 MB
 
 class GeojsonTidakValid(Exception):
     def __init__(self, pesan: str, kesalahan: list[str] | None = None):
