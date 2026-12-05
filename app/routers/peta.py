@@ -20,7 +20,8 @@ from app.services.rekomendasi import rekomendasi_titik
 router = APIRouter()
 
 TERBIT = StatusProject.terbit.value
-WARNA_TINGKAT = {"rendah": "#16a34a", "tinggi": "#dc2626"}
+WARNA_TINGKAT = {"rendah": "#16a34a", "sedang": "#eab308", "tinggi": "#dc2626"}
+LEVEL_DARI_TINGKAT = {"rendah": "hijau", "sedang": "kuning", "tinggi": "merah"}
 
 
 def _filter_project(query, kategori, provinsi, kabupaten, q, jenis=None):
@@ -48,10 +49,8 @@ def _filter_project(query, kategori, provinsi, kabupaten, q, jenis=None):
 def _query_titik(db, kolom, kategori, provinsi, kabupaten, q, tingkat=None, jenis=None):
     dasar = db.query(*kolom).select_from(Case).join(Project, Case.project_id == Project.id)
     dasar = _filter_project(dasar, kategori, provinsi, kabupaten, q, jenis)
-    if tingkat == "tinggi":
-        dasar = dasar.filter(Case.level_status == "merah")
-    elif tingkat == "rendah":
-        dasar = dasar.filter(Case.level_status != "merah")
+    if tingkat:
+        dasar = dasar.filter(Case.level_status == LEVEL_DARI_TINGKAT[tingkat])
     return dasar
 
 
@@ -93,12 +92,13 @@ def get_ringkasan(
     db: Session = Depends(get_db),
 ):
     """Angka ringkas untuk header halaman peta, termasuk waktu data terakhir diperbarui (untuk teks 'Sinkronisasi')."""
-    jumlah_titik, total_kasus, jumlah_tinggi = _query_titik(
+    jumlah_titik, total_kasus, jumlah_tinggi, jumlah_sedang = _query_titik(
         db,
         (
             func.count(Case.id),
             func.coalesce(func.sum(Case.jumlah_kasus), 0),
             func.coalesce(func.sum(case((Case.level_status == "merah", 1), else_=0)), 0),
+            func.coalesce(func.sum(case((Case.level_status == "kuning", 1), else_=0)), 0),
         ),
         kategori, provinsi, kabupaten, q, None, jenis,
     ).one()
@@ -108,7 +108,8 @@ def get_ringkasan(
     diperbarui_pada = _filter_project(
         db.query(func.max(Project.data_diperbarui_pada)), kategori, provinsi, kabupaten, q, jenis
     ).scalar()
-    jumlah_titik, total_kasus, jumlah_tinggi = int(jumlah_titik), int(total_kasus), int(jumlah_tinggi)
+    jumlah_titik, total_kasus = int(jumlah_titik), int(total_kasus)
+    jumlah_tinggi, jumlah_sedang = int(jumlah_tinggi), int(jumlah_sedang)    
     return {
         "kategori": kategori.value if kategori else None,
         "jenis": jenis,
@@ -116,7 +117,11 @@ def get_ringkasan(
         "jumlah_project": int(jumlah_project),
         "total_titik": jumlah_titik,
         "total_kasus": total_kasus,
-        "legenda": {"rendah": jumlah_titik - jumlah_tinggi, "tinggi": jumlah_tinggi},
+        "legenda": {
+            "rendah": jumlah_titik - jumlah_tinggi - jumlah_sedang,
+            "sedang": jumlah_sedang,
+            "tinggi": jumlah_tinggi,
+        },        
         "diperbarui_pada": diperbarui_pada,
     }
 
@@ -128,7 +133,7 @@ def get_titik_peta(
     provinsi: str | None = Query(default=None),
     kabupaten: str | None = Query(default=None),
     q: str | None = Query(default=None, description="Pencarian bebas provinsi atau kabupaten"),
-    tingkat: Literal["rendah", "tinggi"] | None = Query(default=None),
+    tingkat: Literal["rendah", "sedang", "tinggi"] | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
     """Marker peta + legenda + pusat/radius tiap project. Hanya project terbit."""
@@ -142,7 +147,7 @@ def get_titik_peta(
         .order_by(Case.id)
         .all()
     )
-    legenda = {"rendah": 0, "tinggi": 0}
+    legenda = {"rendah": 0, "sedang": 0, "tinggi": 0}
     titik = []
     for id_, project_id, wilayah, lat, lon, kasus, level, propagated in baris:
         tingkat_ini = tingkat_titik(level, kasus)
@@ -180,7 +185,7 @@ def get_geojson(
     provinsi: str | None = Query(default=None),
     kabupaten: str | None = Query(default=None),
     q: str | None = Query(default=None, description="Pencarian bebas provinsi atau kabupaten"),
-    tingkat: Literal["rendah", "tinggi"] | None = Query(default=None),
+    tingkat: Literal["rendah", "sedang", "tinggi"] | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
     """Titik peta dalam format GeoJSON, siap dipakai Leaflet/Mapbox. Hanya project terbit.
@@ -199,7 +204,7 @@ def get_geojson(
         .all()
     )
     terbesar = max((b[5] for b in baris), default=0)
-    legenda = {"rendah": 0, "tinggi": 0}
+    legenda = {"rendah": 0, "sedang": 0, "tinggi": 0}
     fitur = []
     for id_, project_id, wilayah, lat, lon, kasus, level, propagated in baris:
         tingkat_ini = tingkat_titik(level, kasus)
@@ -253,7 +258,7 @@ def get_hasil_pencarian(
     provinsi: str | None = Query(default=None),
     kabupaten: str | None = Query(default=None),
     q: str | None = Query(default=None),
-    tingkat: Literal["rendah", "tinggi"] | None = Query(default=None),
+    tingkat: Literal["rendah", "sedang", "tinggi"] | None = Query(default=None),
     halaman: int = Query(default=1, ge=1),
     per_halaman: int = Query(default=4, ge=1, le=50),
     db: Session = Depends(get_db),

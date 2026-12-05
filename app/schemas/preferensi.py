@@ -28,12 +28,14 @@ class PreferensiTingkat(BaseModel):
 class PreferensiInput(BaseModel):
     otomatis: bool = True
     tinggi: PreferensiTingkat | None = None
+    sedang: PreferensiTingkat | None = None
     rendah: PreferensiTingkat | None = None
 
 
 class PreferensiResponse(BaseModel):
     otomatis: bool
     tinggi: PreferensiTingkat
+    sedang: PreferensiTingkat
     rendah: PreferensiTingkat
     bawaan: dict                  # teks bawaan per tingkat, untuk ditampilkan sebagai contoh
     token: list[str]              # penanda yang boleh dipakai di teks

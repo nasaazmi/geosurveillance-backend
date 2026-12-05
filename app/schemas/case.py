@@ -20,5 +20,7 @@ class UploadResponse(BaseModel):
     jumlah_titik: int
     total_kasus: int
     jumlah_merah: int
+    jumlah_kuning: int
     jumlah_hijau: int
+    ambang_kuning: int
     ambang_merah: int

@@ -11,19 +11,20 @@ router = APIRouter()
 TERBIT = StatusProject.terbit.value
 
 
-def _hitung_merah():
-    """Jumlah titik merah (dipakai di beberapa query)."""
-    return func.coalesce(func.sum(case((Case.level_status == "merah", 1), else_=0)), 0)
+def _hitung_level(level: str):
+    """Jumlah titik dengan level_status tertentu (hijau/kuning/merah), dipakai di beberapa query."""
+    return func.coalesce(func.sum(case((Case.level_status == level, 1), else_=0)), 0)
 
 
 @router.get("/publik")
 def get_beranda_publik(db: Session = Depends(get_db)):
-    """Data untuk 4 kartu statistik + kategori pemantauan di homepage. Hanya project terbit."""
-    total_terpantau, titik_merah, titik_hijau = (
+    """Data untuk kartu statistik + kategori pemantauan di homepage. Hanya project terbit."""
+    total_terpantau, titik_merah, titik_kuning, titik_hijau = (
         db.query(
             func.count(Case.id),
-            _hitung_merah(),
-            func.coalesce(func.sum(case((Case.level_status == "hijau", 1), else_=0)), 0),
+            _hitung_level("merah"),
+            _hitung_level("kuning"),
+            _hitung_level("hijau"),
         )
         .join(Project, Case.project_id == Project.id)
         .filter(Project.status == TERBIT)
@@ -37,31 +38,42 @@ def get_beranda_publik(db: Session = Depends(get_db)):
     )
 
     # Rincian per kategori (penyakit / bencana). Kategori tanpa project tetap tampil dengan nilai 0.
-    per_kategori = {k.value: {"kategori": k.value, "jumlah_project": 0, "jumlah_titik": 0, "titik_waspada_tinggi": 0}
-                    for k in KategoriProject}
+    per_kategori = {
+        k.value: {
+            "kategori": k.value,
+            "jumlah_project": 0,
+            "jumlah_titik": 0,
+            "titik_waspada_tinggi": 0,
+            "titik_waspada_sedang": 0,
+        }
+        for k in KategoriProject
+    }
     baris = (
         db.query(
             Project.kategori,
             func.count(func.distinct(Project.id)),
             func.count(Case.id),
-            _hitung_merah(),
+            _hitung_level("merah"),
+            _hitung_level("kuning"),
         )
         .outerjoin(Case, Case.project_id == Project.id)
         .filter(Project.status == TERBIT, Project.kategori.isnot(None))
         .group_by(Project.kategori)
         .all()
     )
-    for kategori, jumlah_project, jumlah_titik, merah in baris:
+    for kategori, jumlah_project, jumlah_titik, merah, kuning in baris:
         per_kategori[kategori.value] = {
             "kategori": kategori.value,
             "jumlah_project": int(jumlah_project),
             "jumlah_titik": int(jumlah_titik),
             "titik_waspada_tinggi": int(merah),
+            "titik_waspada_sedang": int(kuning),
         }
 
     return {
         "total_terpantau": int(total_terpantau),
         "titik_waspada_tinggi": int(titik_merah),
+        "titik_waspada_sedang": int(titik_kuning),
         "area_siaga_bencana": int(area_siaga_bencana),
         "wilayah_status_aman": int(titik_hijau),
         "kategori": list(per_kategori.values()),
@@ -85,7 +97,8 @@ def filter_beranda(
             Project.kabupaten,
             func.count(Case.id),
             func.coalesce(func.sum(Case.jumlah_kasus), 0),
-            _hitung_merah(),
+            _hitung_level("merah"),
+            _hitung_level("kuning"),
         )
         .outerjoin(Case, Case.project_id == Project.id)
         .filter(Project.status == TERBIT)
@@ -112,6 +125,7 @@ def filter_beranda(
                 "jumlah_titik": int(b[5]),
                 "total_kasus": int(b[6]),
                 "jumlah_merah": int(b[7]),
+                "jumlah_kuning": int(b[8]),
             }
             for b in baris
         ],

@@ -13,28 +13,49 @@ from app.services.peta import template_bawaan
 router = APIRouter()
 
 TOKEN = ["{wilayah}", "{kasus}"]
+TINGKAT = ("tinggi", "sedang", "rendah")
+LEVEL = {"tinggi": "merah", "sedang": "kuning", "rendah": "hijau"}
+CONTOH_BAWAAN = {
+    "tinggi": ("Contoh Wilayah", 600),
+    "sedang": ("Contoh Wilayah", 120),
+    "rendah": ("Contoh Wilayah", 3),
+}
 
 
 def _ambil(db: Session, project: Project) -> RecommendationPreference | None:
     return db.query(RecommendationPreference).filter(RecommendationPreference.project_id == project.id).first()
 
 
+def _contoh(db: Session, project: Project, tingkat: str) -> tuple[str, int]:
+    """Titik contoh untuk pratinjau: titik dengan kasus terbanyak di tingkat itu, atau contoh bawaan."""
+    titik = (
+        db.query(Case)
+        .filter(Case.project_id == project.id, Case.level_status == LEVEL[tingkat])
+        .order_by(Case.jumlah_kasus.desc(), Case.id)
+        .first()
+    )
+    return (titik.wilayah, titik.jumlah_kasus) if titik else CONTOH_BAWAAN[tingkat]
+
+
+def _teks(pref: RecommendationPreference | None, tingkat: str) -> dict:
+    if pref is None:
+        return {}
+    return {
+        "peringatan": getattr(pref, f"peringatan_{tingkat}"),
+        "tindakan": getattr(pref, f"tindakan_{tingkat}"),
+    }
+
+
 def _pratinjau(db: Session, project: Project, pref: RecommendationPreference | None) -> dict:
     """Tampilan popup dengan teks yang berlaku sekarang, memakai titik project sebagai contoh."""
     kategori = project.kategori.value if project.kategori else "penyakit"
     bawaan = template_bawaan(kategori)
-    puncak = db.query(Case).filter(Case.project_id == project.id).order_by(Case.jumlah_kasus.desc(), Case.id).first()
-    terendah = db.query(Case).filter(Case.project_id == project.id).order_by(Case.jumlah_kasus.asc(), Case.id).first()
-    contoh = {
-        "tinggi": (puncak.wilayah, puncak.jumlah_kasus) if puncak else ("Contoh Wilayah", 25),
-        "rendah": (terendah.wilayah, terendah.jumlah_kasus) if terendah else ("Contoh Wilayah", 3),
-    }
 
     hasil = {"otomatis": pref.otomatis if pref else True}
-    for tingkat in ("tinggi", "rendah"):
-        teks_p = (pref.peringatan_tinggi if tingkat == "tinggi" else pref.peringatan_rendah) if pref else None
-        teks_t = (pref.tindakan_tinggi if tingkat == "tinggi" else pref.tindakan_rendah) if pref else None
-        wilayah, kasus = contoh[tingkat]
+    for tingkat in TINGKAT:
+        teks = _teks(pref, tingkat)
+        teks_p, teks_t = teks.get("peringatan"), teks.get("tindakan")
+        wilayah, kasus = _contoh(db, project, tingkat)
         hasil[tingkat] = {
             "contoh_wilayah": wilayah,
             "contoh_kasus": kasus,
@@ -48,8 +69,9 @@ def _respons(db: Session, project: Project, pref: RecommendationPreference | Non
     kategori = project.kategori.value if project.kategori else "penyakit"
     return {
         "otomatis": pref.otomatis if pref else True,
-        "tinggi": {"peringatan": pref.peringatan_tinggi, "tindakan": pref.tindakan_tinggi} if pref else {},
-        "rendah": {"peringatan": pref.peringatan_rendah, "tindakan": pref.tindakan_rendah} if pref else {},
+        "tinggi": _teks(pref, "tinggi"),
+        "sedang": _teks(pref, "sedang"),
+        "rendah": _teks(pref, "rendah"),
         "bawaan": template_bawaan(kategori),
         "token": TOKEN,
         "pratinjau": _pratinjau(db, project, pref),
@@ -84,11 +106,11 @@ def set_preferensi(
     Rekomendasi manual per titik tidak disentuh.
     """
     pref = _ambil(db, project) or RecommendationPreference(project_id=project.id)
-    tinggi = data.tinggi or PreferensiTingkat()
-    rendah = data.rendah or PreferensiTingkat()
     pref.otomatis = data.otomatis
-    pref.peringatan_tinggi, pref.tindakan_tinggi = tinggi.peringatan, tinggi.tindakan
-    pref.peringatan_rendah, pref.tindakan_rendah = rendah.peringatan, rendah.tindakan
+    for tingkat in TINGKAT:
+        isi = getattr(data, tingkat) or PreferensiTingkat()
+        setattr(pref, f"peringatan_{tingkat}", isi.peringatan)
+        setattr(pref, f"tindakan_{tingkat}", isi.tindakan)
     db.add(pref)
     db.flush()
     diterapkan, dilewati = _terapkan(db, project)

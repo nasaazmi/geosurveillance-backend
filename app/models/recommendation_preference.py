@@ -14,6 +14,8 @@ class RecommendationPreference(Base):
     otomatis = Column(Boolean, nullable=False, default=True, server_default=expression.true())
     peringatan_tinggi = Column(Text, nullable=True)  # kosong = pakai teks bawaan
     tindakan_tinggi = Column(JSON, nullable=True)    # daftar teks, kosong = pakai teks bawaan
+    peringatan_sedang = Column(Text, nullable=True)
+    tindakan_sedang = Column(JSON, nullable=True)
     peringatan_rendah = Column(Text, nullable=True)
     tindakan_rendah = Column(JSON, nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

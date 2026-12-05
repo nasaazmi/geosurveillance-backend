@@ -10,7 +10,6 @@ from app.models.user import User
 from app.schemas.project import (
     DashboardResponse,
     AmbangResponse,
-    ProjectAmbang,
     ProjectCreate,
     ProjectLokasi,
     ProjectResponse,
@@ -18,8 +17,7 @@ from app.schemas.project import (
 )
 
 from app.services.pemodelan import terapkan_ambang
-from app.services.ringkasan import AMBANG_MERAH, cek_kesiapan, hitung_ringkasan_data
-
+from app.services.ringkasan import AMBANG_KUNING, AMBANG_MERAH, cek_kesiapan, hitung_ringkasan_data
 router = APIRouter()
 
 
@@ -140,7 +138,9 @@ def get_resume(
             "nama_file": project.nama_file,
             "diperbarui_pada": project.data_diperbarui_pada,
             **ringkasan,
-            "ambang_merah": project.threshold_value,        },
+            "ambang_kuning": AMBANG_KUNING,
+            "ambang_merah": AMBANG_MERAH,
+        },
         "siap_terbit": not belum_lengkap,
         "belum_lengkap": belum_lengkap,
     }
@@ -176,8 +176,12 @@ def publish_project(
 
 @router.put("/project/{project_id}/ambang", response_model=AmbangResponse)
 def set_ambang(
-    data: ProjectAmbang,
     project: Project = Depends(get_owned_project),
     db: Session = Depends(get_db),
 ):
-    return terapkan_ambang(db, project, data.ambang_merah)
+    """Ambang sekarang tetap (hijau < 50, kuning 50-499, merah >= 500).
+
+    Endpoint ini tinggal menghitung ulang status semua titik dari jumlah kasusnya.
+    Body request diabaikan, jadi frontend lama yang masih mengirim ambang_merah tidak error.
+    """
+    return terapkan_ambang(db, project)

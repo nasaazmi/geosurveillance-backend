@@ -3,6 +3,8 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.project import KategoriProject, StatusProject
+from app.services.csv_import import AMBANG_KUNING, AMBANG_MERAH
+
 
 class ProjectCreate(BaseModel):
     """Profil Proyek."""
@@ -34,16 +36,13 @@ class ProjectLokasi(BaseModel):
             return None
         return " ".join(v.split()) or None
 
-class ProjectAmbang(BaseModel):
-    """Ambang status merah: titik dengan jumlah kasus sebanyak ini atau lebih berstatus merah."""
-
-    ambang_merah: int = Field(ge=1, le=1_000_000)
-
 
 class AmbangResponse(BaseModel):
+    ambang_kuning: int
     ambang_merah: int
     jumlah_titik: int
     jumlah_merah: int
+    jumlah_kuning: int
     jumlah_hijau: int
     penyebaran_direset: int  # titik hasil penyebaran yang dibersihkan, jalankan proses lagi untuk menyebarkan ulang
 
@@ -60,7 +59,8 @@ class ProjectResponse(BaseModel):
     latitude: float | None
     longitude: float | None
     radius_km: float | None
-    ambang_merah: int = Field(default=10, validation_alias="threshold_value")
+    ambang_kuning: int = AMBANG_KUNING  # tetap untuk semua project
+    ambang_merah: int = AMBANG_MERAH
     status: StatusProject
     created_at: datetime
 
@@ -69,6 +69,7 @@ class DashboardResponse(BaseModel):
     username: str | None
     total_project: int
     projects: list[ProjectResponse]
+
 
 class ResumeLokasi(BaseModel):
     kategori: KategoriProject | None
@@ -86,7 +87,9 @@ class ResumeFile(BaseModel):
     jumlah_titik: int
     total_kasus: int
     jumlah_merah: int
+    jumlah_kuning: int
     jumlah_hijau: int
+    ambang_kuning: int
     ambang_merah: int
 
 

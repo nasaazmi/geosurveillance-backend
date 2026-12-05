@@ -7,7 +7,9 @@ MAKS_BARIS = 10_000
 MAKS_KASUS_PER_TITIK = 1_000_000_000
 MAKS_KESALAHAN_DITAMPILKAN = 20
 
-AMBANG_MERAH_DEFAULT = 10
+AMBANG_KUNING = 50   # kurang dari 50 = hijau
+AMBANG_MERAH = 500   # 50-499 = kuning, 500 ke atas = merah
+AMBANG_MERAH_DEFAULT = AMBANG_MERAH  # nama lama, masih diimpor file lain
 
 
 class CsvTidakValid(Exception):
@@ -18,8 +20,14 @@ class CsvTidakValid(Exception):
         self.total_kesalahan = total_kesalahan
 
 
-def tentukan_status(jumlah_kasus: int, ambang_merah: int = AMBANG_MERAH_DEFAULT) -> str:
-    return "merah" if jumlah_kasus >= ambang_merah else "hijau"
+def tentukan_status(jumlah_kasus: int, ambang_merah: int | None = None) -> str:
+    """Ambang sekarang tetap (konstanta di atas). Parameter ambang_merah diabaikan,
+    dipertahankan sementara supaya pemanggil lama tidak error."""
+    if jumlah_kasus >= AMBANG_MERAH:
+        return "merah"
+    if jumlah_kasus >= AMBANG_KUNING:
+        return "kuning"
+    return "hijau"
 
 
 def _ke_desimal(teks: str) -> float:

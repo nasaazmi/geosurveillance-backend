@@ -1,11 +1,15 @@
 import math
 
-LABEL_TINGKAT = {"rendah": "Rendah", "tinggi": "Tinggi"}
+LABEL_TINGKAT = {"rendah": "Rendah", "sedang": "Sedang", "tinggi": "Tinggi"}
 
 
 def tingkat_titik(level_status: str, jumlah_kasus: int | None = None) -> str:
     """jumlah_kasus tidak dipakai lagi, dibiarkan supaya pemanggilnya tidak perlu diubah."""
-    return "tinggi" if level_status == "merah" else "rendah"
+    if level_status == "merah":
+        return "tinggi"
+    if level_status == "kuning":
+        return "sedang"
+    return "rendah"
 
 
 def satuan_kasus(kategori: str) -> str:
@@ -38,6 +42,13 @@ _TEMPLATE = {
             "Jika mengalami gejala lebih dari 2 hari, segera periksakan diri ke fasilitas kesehatan terdekat.",
         ],
     ),
+    ("penyakit", "sedang"): (
+        "Waspada sedang di {wilayah} ({kasus} kasus). Tingkatkan kewaspadaan dan lakukan pencegahan sejak dini.",
+        [
+            "Rutin membersihkan lingkungan dan menutup tempat penampungan air.",
+            "Kenali gejala sejak dini dan periksakan diri jika muncul keluhan.",
+        ],
+    ),
     ("penyakit", "rendah"): (
         "{wilayah} relatif terkendali ({kasus} kasus). Tetap jaga kebersihan lingkungan.",
         ["Lanjutkan pola hidup bersih dan sehat."],
@@ -49,6 +60,13 @@ _TEMPLATE = {
             "Pantau informasi resmi BPBD/BMKG dan hindari area berisiko.",
         ],
     ),
+    ("bencana", "sedang"): (
+        "Waspada sedang di {wilayah} ({kasus} kejadian). Tingkatkan kesiapsiagaan dan pantau informasi resmi.",
+        [
+            "Periksa kembali tas siaga dan jalur evakuasi terdekat.",
+            "Pantau informasi resmi BPBD/BMKG secara berkala.",
+        ],
+    ),
     ("bencana", "rendah"): (
         "{wilayah} relatif aman ({kasus} kejadian). Tetap waspada terhadap perubahan cuaca.",
         ["Ikuti informasi resmi secara berkala."],
@@ -58,7 +76,7 @@ _TEMPLATE = {
 def template_bawaan(kategori: str) -> dict:
     """Teks bawaan per tingkat untuk satu kategori, untuk ditampilkan di halaman preferensi."""
     hasil = {}
-    for tingkat in ("tinggi", "rendah"):
+    for tingkat in ("tinggi", "sedang", "rendah"):
         peringatan, tindakan = _TEMPLATE[(kategori, tingkat)]
         hasil[tingkat] = {"peringatan": peringatan, "tindakan": list(tindakan)}
     return hasil

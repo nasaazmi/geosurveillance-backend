@@ -10,7 +10,8 @@ from app.models.case import Case
 from app.models.project import Project, StatusProject
 from app.schemas.case import CaseResponse, UploadResponse
 from app.services.csv_import import (
-    AMBANG_MERAH_DEFAULT,
+    AMBANG_KUNING,
+    AMBANG_MERAH,
     CsvTidakValid,
     baca_csv_kasus,
     tentukan_status,
@@ -70,8 +71,6 @@ def upload_dataset(
                 "total_kesalahan": e.total_kesalahan,
             },
         )
-    ambang = project.threshold_value or AMBANG_MERAH_DEFAULT
-    
     # Semua baris sudah valid. Ganti data lama dalam satu transaksi.
     db.query(Case).filter(Case.project_id == project.id).delete()
     db.add_all(
@@ -84,7 +83,7 @@ def upload_dataset(
                 longitude=b["longitude"],
                 jumlah_kasus=b["jumlah_kasus"],
                 tanggal=b["tanggal"],
-                level_status=tentukan_status(b["jumlah_kasus"], ambang),
+                level_status=tentukan_status(b["jumlah_kasus"]),
             )
             for b in baris_data
         ]
@@ -93,15 +92,17 @@ def upload_dataset(
     project.data_diperbarui_pada = datetime.now(timezone.utc)
     db.commit()
 
-    jumlah_merah = sum(1 for b in baris_data if tentukan_status(b["jumlah_kasus"], ambang) == "merah")
+    daftar_status = [tentukan_status(b["jumlah_kasus"]) for b in baris_data]
     return UploadResponse(
         project_id=project.id,
         nama_file=nama_file,
         jumlah_titik=len(baris_data),
         total_kasus=sum(b["jumlah_kasus"] for b in baris_data),
-        jumlah_merah=jumlah_merah,
-        jumlah_hijau=len(baris_data) - jumlah_merah,
-        ambang_merah=ambang,
+        jumlah_merah=daftar_status.count("merah"),
+        jumlah_kuning=daftar_status.count("kuning"),
+        jumlah_hijau=daftar_status.count("hijau"),
+        ambang_kuning=AMBANG_KUNING,
+        ambang_merah=AMBANG_MERAH,
     )
 
 
