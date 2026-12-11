@@ -1,10 +1,13 @@
+import os
 import uuid
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile
 
 BASE_DIR = Path(__file__).resolve().parents[2]  # folder backend
-UPLOAD_DIR = BASE_DIR / "uploads"
+# Di Vercel hanya /tmp yang bisa ditulisi
+UPLOAD_DIR = Path("/tmp/uploads") if os.getenv("VERCEL") else BASE_DIR / "uploads"
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 AVATAR_DIR = UPLOAD_DIR / "avatars"
 MAX_BYTES = 2 * 1024 * 1024  # 2 MB
 
